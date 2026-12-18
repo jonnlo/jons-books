@@ -338,6 +338,14 @@
           <!-- Left column: cover + identity & placement -->
           <div class="form-col">
             <div class="form-group">
+              <label for="book-isbn-input">ISBN</label>
+              <div class="isbn-input-row">
+                <input type="text" id="book-isbn-input" placeholder="e.g. 9780197686546" autocomplete="off" spellcheck="false" aria-describedby="book-isbn-status">
+                <button type="button" class="btn-secondary" id="book-isbn-lookup" hidden>Look up</button>
+              </div>
+              <p class="form-hint" id="book-isbn-status" role="status"></p>
+            </div>
+            <div class="form-group">
               <label for="book-title-input">Book Title</label>
               <input type="text" id="book-title-input" required placeholder="e.g. Agency as Art">
             </div>
@@ -424,17 +432,13 @@
             </div>
             <div class="form-grid">
               <div class="form-group">
-                <label for="book-isbn-input">ISBN</label>
-                <input type="text" id="book-isbn-input" placeholder="e.g. 9780197686546">
-              </div>
-              <div class="form-group">
                 <label for="book-pages-input">Pages (optional)</label>
                 <input type="number" id="book-pages-input" min="1" step="1" placeholder="e.g. 320">
               </div>
-            </div>
-            <div class="form-group">
-              <label for="book-created-input">Added On</label>
-              <input type="datetime-local" id="book-created-input">
+              <div class="form-group">
+                <label for="book-created-input">Added On</label>
+                <input type="datetime-local" id="book-created-input">
+              </div>
             </div>
           </div>
           <!-- Right column: content (stretches to fill) -->
@@ -446,7 +450,7 @@
             </div>
             <div class="form-group form-group--grow">
               <label for="book-summary-input">Summary</label>
-              <textarea id="book-summary-input" rows="5" placeholder="Publisher blurb (from Hardcover) — one paragraph per line. Leave blank if none."></textarea>
+              <textarea id="book-summary-input" rows="5" placeholder="One paragraph per line. Leave blank if none."></textarea>
             </div>
             <div class="form-group">
               <label for="tag-editor-input">Tags</label>

@@ -2185,6 +2185,28 @@
       line-height: inherit;
     }
 
+    .isbn-input-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .isbn-input-row input {
+      min-width: 0;
+    }
+
+    #book-isbn-lookup {
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+
+    #book-isbn-lookup[hidden] {
+      display: none;
+    }
+
+    #book-isbn-status:empty {
+      position: absolute;
+    }
+
     /* Share the main UI arrow with settings and edit-form dropdowns.
        Keep this after the form background/padding shorthand above. */
     .filter-select,

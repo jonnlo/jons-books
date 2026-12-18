@@ -64,7 +64,7 @@ function publishedSorter(records) {
   const filterCode = app.slice(app.indexOf('    function computeFilteredBooks() {'), app.indexOf('    // Main Render Function'));
   const context = {
     books: records,
-    searchInput: { value: '' }, filterVolume: { value: '' }, filterStatus: { value: '' },
+    searchInput: { value: '' }, filterVolume: { value: '' }, filterStatus: { value: '' }, filterNotes: { value: '' },
     sortSelect: { value: '' }, activeTags: new Set(), shuffledIds: null,
     parsePublicationDate: parse
   };

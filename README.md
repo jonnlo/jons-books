@@ -82,8 +82,8 @@ Clone or download this repo to your machine, keeping the `assets/` folder alongs
 #    (change this to your actual path)
 cd /your/project/root
 
-# 2. Serve the folder
-python3 -m http.server 8123
+# 2. Start the local editor (Python 3.9+)
+python3 -B scripts/local_server.py
 ```
 
 - **http://localhost:8123** → local (editor) mode.
@@ -95,6 +95,8 @@ Everything you edit lives in `localStorage`; **Export** writes it back to `books
 ### Using the app
 
 - **Add a book:** `+ Add Book` in the toolbar → fill in title, author, publication dates, ISBN, volume & stage, status, engine, tags, notes, and summary; optionally upload a cover via the click-or-drop zone (drag in an image file or a raw image URL).
+- To **look up an ISBN**, open Add Book at `http://localhost:8123`, enter a valid ISBN-10 or ISBN-13, and choose **Look up**. Open Library fills available details and previews the edition cover. Review the results, set the book’s placement, and save when ready. Covers use the same folder picker or download flow as manual uploads. [Open Library Books API](https://openlibrary.org/dev/docs/api/books)
+- ISBN lookup automatically tries **Goodreads** when Open Library misses. The Python server discovers the book from its ISBN and reads the `.xml` HTML page, then verifies the returned edition’s ISBN. This unofficial endpoint can change or be blocked. Goodreads restricts automated extraction in its terms. [Calibre provider reference](https://github.com/kiwidude68/calibre_plugins/tree/main/goodreads) · [Goodreads Terms of Use](https://www.goodreads.com/about/terms)
 - **Edit a book:** click any card in Grid view (in Edit mode) → the edit modal opens prefilled (with a **Delete Book** button for removal). Closing it with unsaved changes prompts a confirmation first.
 - **Reorder:** switch to the **Volumes** view and drag & drop books between volumes and stages.
 - **Assign status / engine:** via the add/edit form. A status pill only renders on cards that have one — status is opt-in.

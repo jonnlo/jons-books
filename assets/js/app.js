@@ -1531,9 +1531,15 @@
     const coverHint = document.getElementById('book-cover-hint');
     let pendingCoverBlob = null; // downscaled cover chosen but not yet saved
     let pendingCoverColor = ""; // hex extracted from pendingCoverBlob (client-side, mirrors extract-cover-colors.mjs)
+    let coverEditVersion = 0;
+    let manualCoverLoading = false;
+    let savingBookCover = false;
     let formBaseline = null; // form snapshot taken on open — for unsaved-change detection
 
     function resetCoverUploadState() {
+      coverEditVersion++;
+      manualCoverLoading = false;
+      if (coverPreview.getAttribute('src')?.startsWith('blob:')) URL.revokeObjectURL(coverPreview.src);
       pendingCoverBlob = null;
       pendingCoverColor = "";
       inputCover.value = ''; // hidden source-of-truth — don't rely on bookForm.reset() to clear it
@@ -1603,6 +1609,152 @@
     const inputNotes = document.getElementById('book-notes-input');
     const inputSummary = document.getElementById('book-summary-input');
     const inputTags = document.getElementById('book-tags-input');
+    const isbnLookupBtn = document.getElementById('book-isbn-lookup');
+    const isbnStatus = document.getElementById('book-isbn-status');
+    const isbnFields = { title: inputTitle, author: inputAuthor, year: inputYear,
+      firstPublished: inputFirstPublished, pages: inputPages, summary: inputSummary };
+    let isbnCapability;
+    let isbnRequest = null;
+    let isbnDraft = null;
+
+    function canonicalIsbn(value) {
+      const isbn = value.replace(/[\s-]+/g, '').toUpperCase();
+      const isbn13Sum = number => Array.from(number).reduce((sum, digit, i) => sum + Number(digit) * (i % 2 ? 3 : 1), 0);
+      if (/^[0-9]{9}[0-9X]$/.test(isbn)) {
+        const sum = Array.from(isbn).reduce((total, digit, i) => total + (digit === 'X' ? 10 : Number(digit)) * (10 - i), 0);
+        if (sum % 11) return '';
+        const prefix = '978' + isbn.slice(0, 9);
+        return prefix + ((10 - isbn13Sum(prefix) % 10) % 10);
+      }
+      return /^97[89][0-9]{10}$/.test(isbn) && isbn13Sum(isbn) % 10 === 0 ? isbn : '';
+    }
+
+    function validateBookIsbn(value) {
+      const isbn = canonicalIsbn(value);
+      const duplicate = isbn && books.find(book => book.id !== inputId.value && canonicalIsbn(book.isbn) === isbn);
+      if (!isbn || duplicate) {
+        isbnStatus.textContent = duplicate ? `This ISBN is already in your library for “${duplicate.title}”.`
+          : 'Enter a valid ISBN-10 or ISBN-13.';
+        inputIsbn.setAttribute('aria-invalid', 'true');
+        inputIsbn.focus();
+        return '';
+      }
+      return isbn;
+    }
+
+    function clearIsbnStatus() {
+      isbnStatus.textContent = '';
+      inputIsbn.removeAttribute('aria-invalid');
+    }
+
+    function cancelIsbnRequest() {
+      isbnRequest?.abort();
+      isbnRequest = null;
+      isbnLookupBtn.disabled = false;
+    }
+
+    function resetIsbnLookup() {
+      cancelIsbnRequest();
+      clearIsbnStatus();
+      isbnDraft = null;
+      isbnLookupBtn.hidden = true;
+    }
+
+    function enableIsbnLookup() {
+      resetIsbnLookup();
+      if (viewOnly || location.protocol !== 'http:') return;
+      isbnCapability ??= fetch('api/isbn', { method: 'HEAD', cache: 'no-store' })
+        .then(response => response.ok && response.headers.get('X-Library-ISBN-Lookup') === '1')
+        .catch(() => false);
+      isbnCapability.then(available => {
+        if (available && !viewOnly && !inputId.value && modal.classList.contains('active')) {
+          isbnLookupBtn.hidden = false;
+        }
+      });
+    }
+
+    inputIsbn.addEventListener('input', () => {
+      clearIsbnStatus();
+      const isbn = canonicalIsbn(inputIsbn.value);
+      if (isbnDraft?.isbn === isbn) return;
+      cancelIsbnRequest();
+      if (!isbnDraft) return;
+      for (const [field, autofilled] of isbnDraft.fields) {
+        if (field.value === autofilled) field.value = '';
+      }
+      if (isbnDraft.coverVersion === coverEditVersion) {
+        if (coverColorInput.value === pendingCoverColor) syncCoverColorUI('');
+        resetCoverUploadState();
+      }
+      isbnDraft = null;
+    });
+
+    inputIsbn.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' || isbnLookupBtn.hidden || event.isComposing) return;
+      event.preventDefault();
+      if (!isbnLookupBtn.disabled) isbnLookupBtn.click();
+    });
+
+    isbnLookupBtn.addEventListener('click', () => lookupBookIsbn());
+    async function lookupBookIsbn() {
+      if (viewOnly || inputId.value || isbnRequest) return;
+      clearIsbnStatus();
+      const isbn = validateBookIsbn(inputIsbn.value);
+      if (!isbn) return;
+
+      const controller = new AbortController();
+      isbnRequest = controller;
+      isbnDraft ??= { isbn, fields: new Map() };
+      isbnLookupBtn.disabled = true;
+      isbnStatus.textContent = 'Looking up ISBN…';
+      const timer = setTimeout(() => controller.abort(), 35000);
+      const isCurrent = () => isbnRequest === controller && !viewOnly;
+      const coverVersion = coverEditVersion;
+      let found = false;
+      try {
+        const response = await fetch(`api/isbn?isbn=${isbn}`, { signal: controller.signal });
+        if (!isCurrent()) return;
+        if (response.status === 404) {
+          isbnStatus.textContent = 'No matching edition found in Open Library or Goodreads. You can enter the details manually.';
+          return;
+        }
+        if (!response.ok) throw new Error('Lookup failed');
+        const { provider, metadata } = await response.json();
+        if (!isCurrent()) return;
+        found = true;
+        for (const [key, field] of Object.entries(isbnFields)) {
+          const value = metadata[key];
+          if ((key === 'year' || key === 'firstPublished') && invalidPublicationDate(value)) continue;
+          if (!field.value.trim() && value) {
+            field.value = value;
+            field.setCustomValidity('');
+            isbnDraft.fields.set(field, field.value);
+          }
+        }
+        const message = `Found in ${provider}. Review the available details before saving.`;
+        isbnStatus.textContent = message;
+        if (metadata.cover && !pendingCoverBlob && !manualCoverLoading && !inputCover.value && coverVersion === coverEditVersion) {
+          isbnStatus.textContent = `Found in ${provider}. Loading cover…`;
+          const coverUrl = provider === 'Goodreads' ? metadata.cover : `api/isbn/cover/${metadata.cover}`;
+          const cover = await fetch(coverUrl, { signal: controller.signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
+          if (!isCurrent()) return;
+          if (cover.ok) {
+            const stillCurrent = () => isCurrent() && !controller.signal.aborted && coverVersion === coverEditVersion;
+            if (await stageCoverFile(await cover.blob(), stillCurrent, { preserveColor: true })) {
+              isbnDraft.coverVersion = coverVersion;
+            }
+          }
+          if (isCurrent()) isbnStatus.textContent = cover.ok ? message : `${message} Cover unavailable.`;
+        }
+      } catch {
+        if (!isCurrent()) return;
+        if (found) isbnStatus.textContent = 'Details found. The cover could not be loaded.';
+        else isbnStatus.textContent = 'Metadata lookup is unavailable. Try again later or enter the details manually.';
+      } finally {
+        clearTimeout(timer);
+        if (isbnRequest === controller) cancelIsbnRequest();
+      }
+    }
 
     // --- Date Added (`created`) helpers ---
     // Books store `created` as an ISO string; the edit form edits it through a
@@ -3481,6 +3633,7 @@
       inputId.value = "";
       document.getElementById('book-view-btn').hidden = true;
       bookForm.reset();
+      enableIsbnLookup();
       resetCoverUploadState(); // bookForm.reset() doesn't cover the preview <img>.
       syncCoverColorUI("");
       resetTagEditor();       // ...or the tag chips/editor.
@@ -3508,6 +3661,7 @@
       inputId.value = "";
       document.getElementById('book-view-btn').hidden = true;
       bookForm.reset();
+      enableIsbnLookup();
       syncCoverColorUI("");
       resetCoverUploadState(); // bookForm.reset() doesn't cover the preview <img>.
       resetTagEditor();       // ...or the tag chips/editor.
@@ -3531,6 +3685,7 @@
       inputId.value = "";
       document.getElementById('book-view-btn').hidden = true;
       bookForm.reset();
+      enableIsbnLookup();
       resetCoverUploadState(); // bookForm.reset() doesn't cover the preview <img>.
       syncCoverColorUI("");
       resetTagEditor();       // ...or the tag chips/editor.
@@ -3571,6 +3726,7 @@
       if (!book) return;
 
       modalTitle.textContent = "Edit Book Details";
+      resetIsbnLookup();
       inputId.value = book.id;
       document.getElementById('book-view-btn').hidden = false;
       inputTitle.value = book.title;
@@ -3610,6 +3766,8 @@
     }
 
     function closeModal() {
+      resetIsbnLookup();
+      resetCoverUploadState();
       modal.classList.remove('active');
       modal.classList.remove('anim-in');
     }
@@ -3662,6 +3820,7 @@
     // when there are unsaved changes. Save and delete call closeModal()
     // directly and bypass this prompt.
     function requestCloseModal() {
+      if (savingBookCover) return;
       if (hasUnsavedChanges()) {
         if (!confirm("You have unsaved changes. Are you sure you want to close without saving?")) {
           return; // stay open — keep the user's edits
@@ -5002,22 +5161,19 @@
 
     bookForm.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (savingBookCover) return;
+      const id = inputId.value;
+      const existing = id ? books.find(b => b.id === id) : null;
+      const isbn = inputIsbn.value.trim();
+      if (isbn && isbn !== existing?.isbn.trim() && !validateBookIsbn(isbn)) return;
       for (const field of [inputYear, inputFirstPublished]) {
         field.setCustomValidity(invalidPublicationDate(field.value) ? 'Enter a valid date: YYYY, YYYY-MM or YYYY-MM-DD.' : '');
         if (!field.reportValidity()) return;
         const date = parsePublicationDate(field.value);
         if (date) field.value = date.text;
       }
-      const id = inputId.value;
+      cancelIsbnRequest();
       const newEngine = inputEngine.value;
-
-      if (newEngine !== "None") {
-        books.forEach(b => {
-          if (b.engine === newEngine && b.id !== id) {
-            b.engine = "None";
-          }
-        });
-      }
 
       // Derive Volume from dropdown (or new volume name/number)
       let volumeNumber, volumeName;
@@ -5045,7 +5201,6 @@
       const newId = id || Date.now().toString();
       // Date Added: the form prefills the book's stamp ("now" for new books).
       // Clearing the field is non-destructive — the persisted date survives.
-      const existing = id ? books.find(b => b.id === id) : null;
       const fallbackCreated = existing ? (existing.created || "") : new Date().toISOString();
 
       // Persist any newly picked cover before saving the record.
@@ -5055,18 +5210,15 @@
       const manualHex = manualRaw ? manualRaw.toLowerCase() : "";
       let finalCoverColor = "";
       if (pendingCoverBlob) {
-        const written = await writeCoverBlob(pendingCoverBlob, newId);
-        if (written) cover = written;
-        if (!cover) finalCoverColor = "";
-        else if (manualHex) finalCoverColor = manualHex;
-        else finalCoverColor = pendingCoverColor || "";
-        pendingCoverBlob = null;
-        pendingCoverColor = "";
-        coverPreview.hidden = true;
-        coverPreview.removeAttribute('src');
-        coverPlaceholder.hidden = false;
-        coverClearBtn.hidden = true;
-        coverFileInput.value = '';
+        savingBookCover = true;
+        try {
+          const written = await writeCoverBlob(pendingCoverBlob, newId);
+          if (!written) return;
+          cover = written;
+          finalCoverColor = manualHex;
+        } finally {
+          savingBookCover = false;
+        }
       } else {
         if (!cover) finalCoverColor = "";
         else finalCoverColor = manualHex; // manual field is source of truth (empty = no tint)
@@ -5087,7 +5239,7 @@
         engine: newEngine,
         cover,
         coverColor: finalCoverColor,
-        isbn: inputIsbn.value.trim(),
+        isbn,
         pages: inputPages.value ? parseInt(inputPages.value, 10) : undefined,
         created: createdToIso(inputCreated.value) || fallbackCreated,
         notes: inputNotes.value.trim(),
@@ -5100,6 +5252,14 @@
       // requested position of its (possibly new) stage — siblings shift to
       // make room — and renumber the stage it left so no gap remains.
       const requestedOrder = parseInt(inputReadingOrder.value) || 0;
+
+      if (newEngine !== "None") {
+        books.forEach(b => {
+          if (b.engine === newEngine && b.id !== id) {
+            b.engine = "None";
+          }
+        });
+      }
 
       if (id) {
         const idx = books.findIndex(b => b.id === id);
@@ -5145,24 +5305,37 @@
     addBookBtn.addEventListener('click', openAddModal);
 
     // Cover upload: pick or drop → downscale → preview (the blob is written to covers/ on submit).
+    async function stageCoverFile(file, isCurrent, { preserveColor = false } = {}) {
+      const { blob } = await processCoverImage(file);
+      const color = await extractCoverColorFromBlob(blob);
+      if (!isCurrent()) return false;
+      pendingCoverBlob = blob;
+      pendingCoverColor = color;
+      if (color && (!preserveColor || !coverColorInput.value)) syncCoverColorUI(color);
+      if (coverPreview.getAttribute('src')?.startsWith('blob:')) URL.revokeObjectURL(coverPreview.src);
+      coverPreview.src = URL.createObjectURL(blob);
+      coverPreview.hidden = false;
+      coverPlaceholder.hidden = true;
+      coverClearBtn.hidden = false;
+      coverHint.textContent = window.showDirectoryPicker
+        ? 'On save, pick the covers/ folder once — it will be remembered for future saves.'
+        : 'A cover file will download when you save — drop it into the covers/ folder.';
+      return true;
+    }
+
     async function handleCoverFile(file) {
+      const version = ++coverEditVersion;
+      manualCoverLoading = true;
       try {
-        const { blob } = await processCoverImage(file);
-        pendingCoverBlob = blob;
-        pendingCoverColor = await extractCoverColorFromBlob(blob);
-        if (pendingCoverColor) syncCoverColorUI(pendingCoverColor);
-        if (coverPreview.src && coverPreview.src.startsWith('blob:')) URL.revokeObjectURL(coverPreview.src);
-        coverPreview.src = URL.createObjectURL(blob);
-        coverPreview.hidden = false;
-        coverPlaceholder.hidden = true;
-        coverClearBtn.hidden = false;
-        coverHint.textContent = window.showDirectoryPicker
-          ? 'On save, pick the covers/ folder once — it will be remembered for future saves.'
-          : 'A cover file will download when you save — drop it into the covers/ folder.';
+        await stageCoverFile(file, () => version === coverEditVersion);
       } catch (err) {
-        alert(err.message || 'Could not process that image.');
+        if (version === coverEditVersion) alert(err.message || 'Could not process that image.');
+      } finally {
+        if (version === coverEditVersion) {
+          manualCoverLoading = false;
+          coverFileInput.value = '';
+        }
       }
-      coverFileInput.value = '';
     }
 
     // A drop can carry an image URL instead of file bytes (e.g. dragging a raw
@@ -5223,14 +5396,19 @@
         // No file bytes → try an image URL dragged from another tab/page.
         const url = (dt.getData('text/uri-list') || dt.getData('text/plain') || '').trim().split(/\r?\n/)[0];
         if (!url || !/^https?:\/\//i.test(url)) return;
+        const version = ++coverEditVersion;
+        manualCoverLoading = true;
         coverHint.textContent = 'Fetching image from URL…';
         try {
-          handleCoverFile(await fetchImageUrlAsFile(url));
+          await stageCoverFile(await fetchImageUrlAsFile(url), () => version === coverEditVersion);
         } catch (err) {
+          if (version !== coverEditVersion) return;
           coverHint.textContent = /not an image/i.test(err.message)
             ? 'That doesn\u2019t look like an image — download it and drop the file instead.'
             : 'Couldn\u2019t fetch that image — download it and drop the file instead.';
           console.warn('Cover URL drop failed:', url, err);
+        } finally {
+          if (version === coverEditVersion) manualCoverLoading = false;
         }
       });
     }
