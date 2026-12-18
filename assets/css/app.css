@@ -1089,6 +1089,7 @@
       opacity: 0.5;
       cursor: not-allowed;
     }
+    .filter-btn[aria-pressed="true"],
     .filter-btn.active {
       border-color: var(--accent-color);
       color: var(--accent-color);
@@ -1156,6 +1157,8 @@
     .filter-panel .filter-field {
       display: contents;
     }
+    #sort-caption,
+    #filter-notes span,
     .filter-panel label {
       display: none;
     }
@@ -3940,9 +3943,6 @@
       display: grid;
       gap: 5px;
     }
-    .filter-panel .filter-field-wide {
-      grid-column: 1 / -1;
-    }
     .filter-panel label {
       display: block;
       font-size: 0.75rem;
@@ -3953,6 +3953,20 @@
       flex: none;
       width: 100%;
       min-width: 0;
+      padding-inline: 10px 26px;
+      background-position: right 8px center;
+    }
+    #filter-notes {
+      width: 100%;
+      padding: 0 8px;
+      white-space: nowrap;
+    }
+    #filter-notes span {
+      display: inline;
+    }
+    #filter-notes svg {
+      width: 18px;
+      height: 18px;
     }
     #filter-clear {
       grid-column: 1 / -1;
@@ -3968,6 +3982,29 @@
       background: color-mix(in srgb, var(--accent-color) 5%, var(--bg-input));
     }
 
+    }
+
+    /* Native select text cannot wrap. Let the caption share its cell on phones. */
+    @media (max-width: 460px) {
+      #sort-select, #sort-caption {
+        grid-area: 2 / 1;
+      }
+      #sort-select {
+        color: transparent;
+      }
+      #sort-select option {
+        color: var(--text-primary);
+      }
+      #sort-caption {
+        display: block;
+        align-self: center;
+        padding-inline: 11px 27px;
+        font-size: 0.875rem;
+        line-height: 1.15;
+        color: var(--text-primary);
+        pointer-events: none;
+        z-index: 1;
+      }
     }
 
     /* ===== Filter bar — small phones (≤460px): search collapses to a 🔍
@@ -4070,6 +4107,12 @@
     .filter-bar.is-past.is-revealed {
       transform: translateY(0);
     }
+    }
+
+    @media (min-width: 781px) and (max-width: 899px) {
+      .filter-bar { gap: 6px; }
+      .view-toggle .btn-secondary { min-width: 46px; }
+      .view-toggle .toggle-label { display: none; }
     }
 
     /* Extreme small phones (≤359px): icons+labels don't fit next to the four

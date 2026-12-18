@@ -1290,6 +1290,8 @@
     const filterVolume = document.getElementById('filter-volume');
     const filterStatus = document.getElementById('filter-status');
     const sortSelect = document.getElementById('sort-select');
+    const sortCaption = document.getElementById('sort-caption');
+    const filterNotes = document.getElementById('filter-notes');
     const shuffleBtn = document.getElementById('shuffle-btn');
     const surpriseBtn = document.getElementById('surprise-btn');
     const tagFilters = document.getElementById('tag-filters');
@@ -1310,6 +1312,15 @@
     // Drives panel auto-collapse on picks; sticky/scroll behavior instead
     // follows mobileView (≤460px tucks like mobile, above pins like desktop).
     const narrowPanel = window.matchMedia('(max-width: 780px)');
+
+    // Keep sort direction visible in the half-width mobile field.
+    function syncSortLabels() {
+      for (const option of sortSelect.querySelectorAll('[data-compact]')) {
+        option.label = narrowPanel.matches ? option.dataset.compact : option.textContent;
+      }
+    }
+    syncSortLabels();
+    narrowPanel.addEventListener('change', syncSortLabels);
 
     // Unified sticky filter bar (desktop + mobile, Grid + Volumes): the bar
     // tucks off-screen once you scroll past it and re-reveals pinned at the
@@ -2418,13 +2429,14 @@
     });
 
     // --- Filters panel (mobile "Filters" sheet) ---
-    // Badge counts the active filters: Volume / Status set, Sort changed from
+    // Badge counts the active filters: Volume / Status / Notes set, Sort changed from
     // the default (year-desc), and any active tags. Search is deliberately not
     // counted (it's always visible in row 1).
     function updateFilterBadge() {
       let count = 0;
       if (filterVolume.value !== '') count++;
       if (filterStatus.value !== '') count++;
+      if (filterNotes.ariaPressed === 'true') count++;
       // 'reading-order' IS the Volumes view (not a pending filter), so it
       // never counts toward the badge. Other sorts count when they differ from
       // the CONFIGURED default (site settings), not a hardcoded year-desc.
@@ -2546,6 +2558,7 @@
     filterClear.addEventListener('click', () => {
       filterVolume.value = '';
       filterStatus.value = '';
+      filterNotes.ariaPressed = 'false';
       sortSelect.value = effectiveDefaultSort(); // full reset ⇒ configured default sort
       searchInput.value = '';
       activeTags.clear();
@@ -3097,15 +3110,17 @@
       const query = searchInput.value.toLowerCase().trim();
       const selectedVol = filterVolume.value;
       const selectedStatus = filterStatus.value;
+      const notesOnly = filterNotes.ariaPressed === 'true';
       const sortVal = sortSelect.value;
 
       let filtered = books.filter(b => {
+        if (notesOnly && !b.notes?.trim()) return false;
         const matchesSearch = !query || 
           b.title.toLowerCase().includes(query) ||
           b.author.toLowerCase().includes(query) ||
           b.volumeName.toLowerCase().includes(query) ||
           b.stageName.toLowerCase().includes(query) ||
-          b.notes.toLowerCase().includes(query) ||
+          (b.notes || '').toLowerCase().includes(query) ||
           b.isbn.toLowerCase().includes(query) ||
           (b.year || "").toLowerCase().includes(query) ||
           (b.firstPublished || "").toLowerCase().includes(query);
@@ -3174,6 +3189,8 @@
       updateSearchBadge();
 
       const sortVal = sortSelect.value;
+      const selectedSort = sortSelect.selectedOptions[0];
+      sortCaption.textContent = selectedSort.dataset.compact || selectedSort.textContent;
       const filtered = computeFilteredBooks();
 
       // Random-sort / Surprise button state. The shuffle button is always
@@ -3194,7 +3211,7 @@
         ? `Reshuffle ${shuffleScope}`
         : `Shuffle — random order for the current list (${shuffleScope})`;
       shuffleBtn.setAttribute('aria-label', shuffleBtn.title);
-      surpriseBtn.title = 'Surprise me — a random book from your entire library';
+      surpriseBtn.title = 'Surprise me — a random book from the current results';
       surpriseBtn.disabled = filtered.length === 0;
 
       // Update Header Stats
@@ -3924,10 +3941,11 @@
       if (!chip || !chip.dataset.tag) return;
       activeTags.clear();
       activeTags.add(chip.dataset.tag);
-      // A tag click here means "explore this tag" — drop any Volume/Status
+      // A tag click here means "explore this tag" — drop any Volume/Status/Notes
       // slice too, so the tag can never land on an empty grid.
       filterVolume.value = '';
       filterStatus.value = '';
+      filterNotes.ariaPressed = 'false';
       closeDetailModal();
       renderBooks();
       // Land at the new first book, same as filter-bar tag chips.
@@ -5300,12 +5318,17 @@
       });
     });
 
-    // Surprise me: open a random book from the ENTIRE library. Filters and
-    // search are left exactly as they are — this is just a quick peek at a
-    // book, not a view change.
+    filterNotes.addEventListener('click', () => {
+      filterNotes.ariaPressed = String(filterNotes.ariaPressed !== 'true');
+      renderBooks();
+      if (narrowPanel.matches) closeFilterPanel();
+      scrollToFirstBooks();
+    });
+
     surpriseBtn.addEventListener('click', () => {
-      if (!books.length) return;
-      const pick = books[Math.floor(Math.random() * books.length)];
+      const results = computeFilteredBooks();
+      if (!results.length) return;
+      const pick = results[Math.floor(Math.random() * results.length)];
       openBookDetails(pick.id, surpriseBtn);
     });
 

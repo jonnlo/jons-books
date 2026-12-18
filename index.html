@@ -237,7 +237,7 @@
         </div>
       </div>
 
-      <!-- Volume / Status / Sort + Clear all. On desktop the panel is
+      <!-- Volume / Status / Sort + Notes / Clear all. On desktop the panel is
            display:contents, so these flow inline right after the search box
            exactly as before. On mobile it becomes the bottom sheet opened by
            the "Filters" toggle (row 4). -->
@@ -260,18 +260,24 @@
           </select>
         </div>
 
-        <div class="filter-field filter-field-wide">
+        <div class="filter-field">
           <label for="sort-select">Sort</label>
           <select class="filter-select" id="sort-select">
             <!-- 'reading-order' doubles as the Volumes-view selector (see syncViewFromSort). -->
-            <option value="reading-order">Reading Order (Volumes View)</option>
-            <option value="year-desc" selected>Published (New → Old)</option>
-            <option value="year-asc">Published (Old → New)</option>
-            <option value="created-desc">Added (New → Old)</option>
-            <option value="created-asc">Added (Old → New)</option>
+            <option value="reading-order" data-compact="Volumes">Reading Order (Volumes View)</option>
+            <option value="year-desc" data-compact="Published (Newest)" selected>Published (New → Old)</option>
+            <option value="year-asc" data-compact="Published (Oldest)">Published (Old → New)</option>
+            <option value="created-desc" data-compact="Added (Newest)">Added (New → Old)</option>
+            <option value="created-asc" data-compact="Added (Oldest)">Added (Old → New)</option>
             <option value="title-asc">Title (A-Z)</option>
             <option value="random">Random</option>
           </select>
+          <span id="sort-caption" aria-hidden="true"></span>
+        </div>
+
+        <div class="filter-field">
+          <label for="filter-notes">Notes</label>
+          <button type="button" id="filter-notes" class="filter-btn" title="With notes" aria-label="With notes" aria-pressed="false"><i data-lucide="notebook-pen"></i><span>With notes</span></button>
         </div>
 
         <button type="button" id="filter-clear" class="btn-secondary"><i data-lucide="rotate-ccw"></i> Clear all</button>

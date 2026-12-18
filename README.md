@@ -24,7 +24,7 @@ This started as a personal project to track my reading and organize books into v
   </p>
 
 - **Active Books:** three "reading engine" tracks — Deep Focus, Complementary, Exploration — that pin currently-read books.
-- **Search & filter:** full-text search (title, author, stage, notes, ISBN), plus **volume**, **status**, and multi-select **tag** filters.
+- **Search & filter:** full-text search (title, author, stage, notes, ISBN), plus **volume**, **status**, **With notes** (notebook icon), and multi-select **tag** filters. Shuffle and Surprise me use the current results.
 - **Sorting:** reading order (volume → stage → order), Published (newest/oldest, by original publication date with fallback to edition year — handles `65 CE`, `400 BCE`, `1st Century CE`), date added (newest/oldest), title (A–Z) — plus **Random** mode with a **Shuffle** button and a **Surprise Me** pick.
 
   <p>
